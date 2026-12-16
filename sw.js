@@ -1,59 +1,52 @@
-const CACHE_NAME = 'friday-sermons-pwa-v13';
-const APP_SHELL = [
-  './index.html',
-  './manifest.webmanifest',
-  './pwa-assets/fonts.css',
-  './pwa-assets/favicon-32.png',
-  './pwa-assets/icon-192.png',
-  './pwa-assets/icon-512.png',
-  './pwa-assets/fonts/amiri-1.ttf',
-  './pwa-assets/fonts/amiri-2.ttf',
-  './pwa-assets/fonts/aref-ruqaa-1.ttf',
-  './pwa-assets/fonts/aref-ruqaa-2.ttf',
-  './pwa-assets/fonts/cairo-1.ttf',
-  './pwa-assets/fonts/cairo-2.ttf',
-  './pwa-assets/fonts/cairo-3.ttf',
-  './pwa-assets/fonts/cairo-4.ttf',
-  './pwa-assets/fonts/lateef-1.ttf',
-  './pwa-assets/fonts/lateef-2.ttf',
-  './pwa-assets/fonts/MaterialSymbolsOutlined.ttf',
-  './pwa-assets/fonts/noto-naskh-arabic-1.ttf',
-  './pwa-assets/fonts/noto-naskh-arabic-2.ttf',
-  './pwa-assets/fonts/reem-kufi-1.ttf',
-  './pwa-assets/fonts/reem-kufi-2.ttf',
-  './pwa-assets/fonts/scheherazade-new-1.ttf',
-  './pwa-assets/fonts/scheherazade-new-2.ttf',
+'use strict';
+/* خطب الجمعة — عمل دون اتصال للنصوص والواجهة (الصوت يُبث من الشبكة) */
+const VERSION = 'khtab-v1';
+const CORE = [
+  '.', 'index.html', 'css/app.css', 'js/app.js', 'manifest.webmanifest',
+  'assets/hero.jpg', 'assets/splash-scene.jpg',
+  'assets/icon-192.png', 'assets/icon-512.png', 'assets/icon-maskable-512.png',
+  'assets/apple-touch-icon.png', 'data/index.json'
 ];
+const SERMONS = Array.from({ length: 45 }, (_, i) =>
+  'data/sermon-' + String(i + 1).padStart(2, '0') + '.json');
 
-self.addEventListener('install', event => {
-  event.waitUntil(
-    caches.open(CACHE_NAME)
-      .then(cache => cache.addAll(APP_SHELL))
-      .then(() => self.skipWaiting())
-  );
+self.addEventListener('install', e => {
+  e.waitUntil((async () => {
+    const cache = await caches.open(VERSION);
+    await cache.addAll(CORE);
+    /* نصوص الخطب كلها وملف البحث: تُخزَّن في الخلفية دون حجب التثبيت */
+    cache.addAll([...SERMONS, 'data/search.json']).catch(() => {});
+    await self.skipWaiting();
+  })());
 });
 
-self.addEventListener('activate', event => {
-  event.waitUntil(
-    caches.keys().then(keys => Promise.all(
-      keys.filter(key => key !== CACHE_NAME).map(key => caches.delete(key))
-    )).then(() => self.clients.claim())
-  );
+self.addEventListener('activate', e => {
+  e.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k)));
+    await self.clients.claim();
+  })());
 });
 
-self.addEventListener('fetch', event => {
-  if (event.request.method !== 'GET') return;
-  const requestURL = new URL(event.request.url);
-  if (requestURL.origin !== self.location.origin) return;
-  event.respondWith(
-    caches.match(event.request, { ignoreSearch: event.request.mode === 'navigate' }).then(cached => cached || fetch(event.request).then(response => {
-      if (!response || response.status < 200 || response.status >= 300 || response.type !== 'basic') {
-        if (event.request.mode === 'navigate') return caches.match('./index.html');
-        return response;
-      }
-      const copy = response.clone();
-      caches.open(CACHE_NAME).then(cache => cache.put(event.request, copy));
-      return response;
-    }).catch(() => caches.match('./index.html')))
-  );
+self.addEventListener('fetch', e => {
+  const url = new URL(e.request.url);
+  if (e.request.method !== 'GET') return;
+  /* الصوت: من الشبكة مباشرة (ملفات كبيرة، وتدعم طلبات النطاق) */
+  if (url.pathname.includes('/audio/') || url.pathname.endsWith('.mp3')) return;
+  if (url.origin !== self.location.origin) return; /* الخطوط وغيرها: شبكة ثم ذاكرة المتصفح */
+
+  e.respondWith((async () => {
+    const cache = await caches.open(VERSION);
+    const cached = await cache.match(e.request, { ignoreSearch: true });
+    const network = fetch(e.request).then(res => {
+      if (res.ok) cache.put(e.request, res.clone());
+      return res;
+    }).catch(() => null);
+    /* البيانات والواجهة: المخزَّن أولًا لسرعة الفتح، والتحديث في الخلفية */
+    if (cached) { e.waitUntil(network); return cached; }
+    const res = await network;
+    if (res) return res;
+    if (e.request.mode === 'navigate') return cache.match('index.html');
+    return new Response('', { status: 504 });
+  })());
 });
