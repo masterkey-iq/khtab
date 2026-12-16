@@ -1,6 +1,6 @@
 'use strict';
 /* خطب الجمعة — عمل دون اتصال للنصوص والواجهة (الصوت يُبث من الشبكة) */
-const VERSION = 'khtab-v1';
+const VERSION = 'khtab-v2';
 const CORE = [
   '.', 'index.html', 'css/app.css', 'js/app.js', 'manifest.webmanifest',
   'assets/hero.jpg', 'assets/splash-scene.jpg',
